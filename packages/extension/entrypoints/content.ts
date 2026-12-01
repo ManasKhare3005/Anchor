@@ -8,12 +8,13 @@ import {
   type WhereReply,
 } from "../src/messages.ts";
 import { adaptFromStore, adaptPause, adaptShow } from "../src/content/adapt/run.ts";
+import { pageReport } from "../src/content/check.ts";
 import { removeOverlay } from "../src/content/overlay.ts";
 import { startPicking, stopPicking } from "../src/content/pick.ts";
 import { guide, stopGuiding } from "../src/content/guide.ts";
 import { point, stopPointing } from "../src/content/point.ts";
 import { startRecording, stopRecording } from "../src/content/record.ts";
-import { STORE_KEY, parseStore } from "../src/store.ts";
+import { STORE_KEY, parseStore, type Store } from "../src/store.ts";
 
 // Restricted to fixture origins for now; widened per site later.
 // Hard Rule 4: everything Anchor shows lives in Shadow DOM hosts marked data-anchor, Adapt's
@@ -25,9 +26,24 @@ export default defineContentScript({
   main() {
     const send = (event: PageEvent) => void browser.runtime.sendMessage(event).catch(() => {});
 
+    // The page check (M5): once per page load, after the page has settled, for the helper page
+    // and the fingerprint self-update. Reads the page; changes nothing on it.
+    const visitId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    let latest: Store | null = null;
+    let checked = false;
+    const check = () => {
+      if (checked || !latest || document.readyState !== "complete") return;
+      checked = true;
+      const report = pageReport(document, latest, visitId);
+      if (report) void browser.runtime.sendMessage(report).catch(() => {});
+    };
+    window.addEventListener("load", () => setTimeout(check, 800), { once: true });
+
     const readStore = async () => {
       const parsed = parseStore((await browser.storage.local.get(STORE_KEY))[STORE_KEY]);
       adaptFromStore(document, parsed.ok ? parsed.store : null);
+      latest = parsed.ok ? parsed.store : null;
+      if (document.readyState === "complete") setTimeout(check, 800);
     };
     void readStore();
     browser.storage.onChanged.addListener((changes, area) => {

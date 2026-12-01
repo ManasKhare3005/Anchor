@@ -114,6 +114,7 @@ test.describe("first run", () => {
     await expect(status(s)).toHaveText("Nothing on websites will change.");
     await expect(s.panel.getByRole("button", { name: "See it before" })).toBeHidden();
     await s.panel.getByRole("button", { name: "Keep these changes" }).click();
+    await expect(status(s)).toHaveText("Saved. Websites will look like this from now on.");
     expect(await savedAdapt(sw)).toEqual(ALL_OFF);
     await adaptStyled(site, false);
     await s.panel.reload();
@@ -141,6 +142,7 @@ test("the helper can ask the questions again; Start over begins again", async ({
   await adaptStyled(site, false);
   await answer(s, "No", "Yes", "No");
   await s.panel.getByRole("button", { name: "Keep these changes" }).click();
+  await expect(status(s)).toHaveText("Saved. Websites will look like this from now on.");
   expect(await savedAdapt(sw)).toEqual({ text: "normal", targets: true, calm: false });
 });
 
@@ -157,6 +159,7 @@ test("after Show original, the changes come back with one tap, and with the next
   await s.panel.getByRole("button", { name: "Ask the setup questions again" }).click();
   await answer(s, "A lot", "No", "No");
   await s.panel.getByRole("button", { name: "Keep these changes" }).click();
+  await expect(status(s)).toHaveText("Saved. Websites will look like this from now on.");
   await adaptStyled(site);
 
   await s.panel.getByRole("button", { name: "Show original" }).click();

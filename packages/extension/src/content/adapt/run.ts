@@ -30,6 +30,8 @@ let mine: Fingerprint[] = [];
 let named: Fingerprint[] = [];
 let watcher: MutationObserver | null = null;
 let rename: ReturnType<typeof setTimeout> | undefined;
+/** What the last store read gave Adapt, to skip storage changes that don't concern it. */
+let lastKey = "";
 
 function current(): AdaptSettings | null {
   return preview ?? saved;
@@ -125,6 +127,10 @@ export function adaptFromStore(doc: Document, store: Store | null): void {
       ]
     : [];
   named = store ? buttonsFor(store, site).filter((b) => b.personalName) : [];
+  // Health updates (the page check) change nothing Adapt uses: don't redo the page.
+  const key = JSON.stringify([saved, mine, named]);
+  if (key === lastKey) return;
+  lastKey = key;
   render(doc);
 }
 
