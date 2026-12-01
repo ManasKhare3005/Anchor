@@ -83,39 +83,37 @@ describe("store reducers", () => {
       false,
     );
     expect(parseStore({ schemaVersion: 4, buttons: [], routes: [], adapt: null }).ok).toBe(false);
+    expect(parseStore({ ...emptyStore(), helperEmail: 5 }).ok).toBe(false);
+    expect(parseStore({ ...emptyStore(), schemaVersion: 5 }).ok).toBe(false);
     expect(parseStore({ schemaVersion: 1, buttons: [{ id: 1 }] }).ok).toBe(false);
   });
 });
 
 describe("schema migration", () => {
-  it("reads version 1 (buttons only) as version 3 with no routes and setup not answered", () => {
-    const v1 = { schemaVersion: 1, buttons: [fp("a")] };
-    const r = parseStore(v1);
-    expect(r.ok && r.store).toEqual({
-      schemaVersion: 3,
-      buttons: [fp("a")],
-      routes: [],
-      adapt: null,
-    });
+  const fresh = { schemaVersion: 4, routes: [], adapt: null, health: {}, helperEmail: "" };
+
+  it("reads version 1 (buttons only) as version 4 with no routes and setup not answered", () => {
+    const r = parseStore({ schemaVersion: 1, buttons: [fp("a")] });
+    expect(r.ok && r.store).toEqual({ ...fresh, buttons: [fp("a")] });
   });
 
-  it("reads version 2 (buttons and routes) as version 3 with setup not answered", () => {
-    const v2 = { schemaVersion: 2, buttons: [fp("a")], routes: [] };
-    const r = parseStore(v2);
-    expect(r.ok && r.store).toEqual({
-      schemaVersion: 3,
-      buttons: [fp("a")],
-      routes: [],
-      adapt: null,
-    });
+  it("reads version 2 (buttons and routes) as version 4 with setup not answered", () => {
+    const r = parseStore({ schemaVersion: 2, buttons: [fp("a")], routes: [] });
+    expect(r.ok && r.store).toEqual({ ...fresh, buttons: [fp("a")] });
   });
 
-  it("the next write stores version 3 and keeps the buttons", async () => {
+  it("reads version 3 (setup answers) as version 4 with no health yet", () => {
+    const adapt = { text: "larger", targets: true, calm: false };
+    const r = parseStore({ schemaVersion: 3, buttons: [fp("a")], routes: [], adapt });
+    expect(r.ok && r.store).toEqual({ ...fresh, buttons: [fp("a")], adapt });
+  });
+
+  it("the next write stores version 4 and keeps the buttons", async () => {
     const area = fakeArea({ schemaVersion: 1, buttons: [fp("a")] });
     const write = createWriter(area, "ext", ORIGIN);
     expect((await write({ type: "anchor:shelf-add", fingerprint: fp("b") }, PANEL)).ok).toBe(true);
     const stored = area.data[STORE_KEY] as { schemaVersion: number; buttons: { id: string }[] };
-    expect(stored.schemaVersion).toBe(3);
+    expect(stored.schemaVersion).toBe(4);
     expect(stored.buttons.map((b) => b.id)).toEqual(["a", "b"]);
   });
 });

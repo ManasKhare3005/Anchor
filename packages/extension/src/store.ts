@@ -1,7 +1,8 @@
 import { FingerprintSchema, type Fingerprint } from "@anchor/matcher";
 import { z } from "zod";
 import { AdaptSettingsSchema, type AdaptSettings } from "./adapt.ts";
-import { RouteSchema, type Route } from "./route.ts";
+import { HealthSchema, clearItem, withoutNeighbors } from "./health.ts";
+import { RouteSchema, clickInstruction, type Route } from "./route.ts";
 
 /**
  * The My buttons shelf, as stored in chrome.storage.local (CLAUDE.md § Technical decisions).
@@ -12,7 +13,7 @@ import { RouteSchema, type Route } from "./route.ts";
  */
 
 export const STORE_KEY = "anchor";
-export const STORE_VERSION = 3;
+export const STORE_VERSION = 4;
 
 export const StoreSchema = z.object({
   schemaVersion: z.literal(STORE_VERSION),
@@ -20,16 +21,28 @@ export const StoreSchema = z.object({
   routes: z.array(RouteSchema),
   /** The person's setup answers (M4). null: setup not answered yet. */
   adapt: AdaptSettingsSchema.nullable(),
+  /** Per site: what changed, what wasn't found (M5, for the helper page). */
+  health: HealthSchema,
+  /** Where "Email it to my helper" sends the help note. Empty: the person chooses. */
+  helperEmail: z.string(),
 });
 
-/** Version 2 (M3): buttons and routes. Migrated on read; the next write stores version 3. */
+/** Version 3 (M4): plus setup answers. Migrated on read; the next write stores version 4. */
+const StoreV3Schema = z.object({
+  schemaVersion: z.literal(3),
+  buttons: z.array(FingerprintSchema),
+  routes: z.array(RouteSchema),
+  adapt: AdaptSettingsSchema.nullable(),
+});
+
+/** Version 2 (M3): buttons and routes. Migrated on read. */
 const StoreV2Schema = z.object({
   schemaVersion: z.literal(2),
   buttons: z.array(FingerprintSchema),
   routes: z.array(RouteSchema),
 });
 
-/** Version 1 (M2): buttons only. Migrated on read; the next write stores version 3. */
+/** Version 1 (M2): buttons only. Migrated on read. */
 const StoreV1Schema = z.object({
   schemaVersion: z.literal(1),
   buttons: z.array(FingerprintSchema),
@@ -40,7 +53,14 @@ export type Store = z.infer<typeof StoreSchema>;
 export const MAX_NAME_LENGTH = 60;
 
 export function emptyStore(): Store {
-  return { schemaVersion: STORE_VERSION, buttons: [], routes: [], adapt: null };
+  return {
+    schemaVersion: STORE_VERSION,
+    buttons: [],
+    routes: [],
+    adapt: null,
+    health: {},
+    helperEmail: "",
+  };
 }
 
 export type Parsed = { ok: true; store: Store } | { ok: false; error: string };
@@ -53,8 +73,10 @@ export function parseStore(raw: unknown): Parsed {
   if (raw === undefined) return { ok: true, store: emptyStore() };
   const r = StoreSchema.safeParse(raw);
   if (r.success) return { ok: true, store: r.data };
+  const v3 = StoreV3Schema.safeParse(raw);
+  if (v3.success) return { ok: true, store: { ...emptyStore(), ...v3.data, schemaVersion: 4 } };
   const v2 = StoreV2Schema.safeParse(raw);
-  if (v2.success) return { ok: true, store: { ...emptyStore(), ...v2.data, schemaVersion: 3 } };
+  if (v2.success) return { ok: true, store: { ...emptyStore(), ...v2.data, schemaVersion: 4 } };
   const v1 = StoreV1Schema.safeParse(raw);
   if (v1.success) return { ok: true, store: { ...emptyStore(), buttons: v1.data.buttons } };
   return { ok: false, error: "stored data is invalid" };
@@ -130,4 +152,67 @@ export function removeRoute(store: Store, id: string): Store {
 
 export function setAdapt(store: Store, settings: AdaptSettings): Store {
   return { ...store, adapt: AdaptSettingsSchema.parse(settings) };
+}
+
+// ---- Helper tools (M5) ----
+
+/**
+ * The helper picked a lost button again: new signals, same id, name, creation date and place on
+ * the shelf. Old forms are dropped (they no longer match the site). Its health is cleared.
+ */
+export function repickButton(store: Store, id: string, picked: Fingerprint): Store {
+  const old = store.buttons.find((b) => b.id === id);
+  if (!old) throw new StoreError("no such button");
+  const fresh = FingerprintSchema.parse(picked);
+  if (fresh.site !== old.site) throw new StoreError("a button from another website");
+  const { personalName: _drop, ...rest } = fresh;
+  void _drop;
+  const button: Fingerprint = {
+    ...rest,
+    id: old.id,
+    createdAt: old.createdAt,
+    variants: [],
+    ...(old.personalName ? { personalName: old.personalName } : {}),
+  };
+  const next = { ...store, buttons: store.buttons.map((b) => (b.id === id ? button : b)) };
+  return clearItem(next, old.site, id);
+}
+
+/**
+ * The helper picked a lost task step again. Same step id and kind. A click step's words follow
+ * the new label; a "your turn" step keeps its words (they name the field). A step recorded
+ * without neighbor text stays without it (Hard Rule 7).
+ */
+export function repickStep(
+  store: Store,
+  routeId: string,
+  index: number,
+  picked: Fingerprint,
+): Store {
+  const route = store.routes.find((r) => r.id === routeId);
+  const step = route?.steps[index];
+  if (!route || !step?.fingerprint) throw new StoreError("no such step");
+  const old = step.fingerprint;
+  let fresh = FingerprintSchema.parse(picked);
+  if (fresh.site !== route.site) throw new StoreError("a step from another website");
+  const hadNeighbors = old.signals.neighborText.before || old.signals.neighborText.after;
+  if (!hadNeighbors) fresh = { ...fresh, signals: withoutNeighbors(fresh.signals) };
+  const { personalName: _drop, ...rest } = fresh;
+  void _drop;
+  const fp: Fingerprint = { ...rest, id: old.id, createdAt: old.createdAt, variants: [] };
+  const instruction = step.kind === "click" ? clickInstruction(fp) : step.instruction;
+  const steps = route.steps.map((s, i) =>
+    i === index ? { ...s, fingerprint: fp, instruction } : s,
+  );
+  const next = {
+    ...store,
+    routes: store.routes.map((r) => (r.id === routeId ? { ...r, steps } : r)),
+  };
+  return clearItem(next, route.site, old.id);
+}
+
+export const HelperEmailSchema = z.union([z.literal(""), z.email().max(200)]);
+
+export function setHelperEmail(store: Store, email: string): Store {
+  return { ...store, helperEmail: HelperEmailSchema.parse(email.trim()) };
 }

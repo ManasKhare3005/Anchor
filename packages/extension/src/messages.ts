@@ -1,6 +1,7 @@
 import { FingerprintSchema, type SiteState, type Tier } from "@anchor/matcher";
 import { z } from "zod";
 import { AdaptSettingsSchema } from "./adapt.ts";
+import { FixFileSchema } from "./fixfile.ts";
 import { RouteSchema, StepSchema } from "./route.ts";
 
 /**
@@ -33,19 +34,30 @@ export const ShelfRequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("anchor:shelf-route-add"), route: RouteSchema }),
   z.object({ type: z.literal("anchor:shelf-route-remove"), id: z.string().min(1) }),
   z.object({ type: z.literal("anchor:shelf-adapt-set"), settings: AdaptSettingsSchema }),
+  z.object({
+    type: z.literal("anchor:shelf-repick"),
+    id: z.string().min(1),
+    fingerprint: FingerprintSchema,
+  }),
+  z.object({
+    type: z.literal("anchor:shelf-route-step-repick"),
+    routeId: z.string().min(1),
+    index: z.number().int().min(0),
+    fingerprint: FingerprintSchema,
+  }),
+  z.object({ type: z.literal("anchor:shelf-import"), fix: FixFileSchema }),
+  z.object({ type: z.literal("anchor:shelf-helper-email"), email: z.string().max(200) }),
 ]);
 
 export type ShelfRequest = z.infer<typeof ShelfRequestSchema>;
 
 export type ShelfReply = { ok: true } | { ok: false; error: string };
 
+/** A request for the writer: from the panel or helper page, or a content script's page check. */
 export function isShelfRequest(message: unknown): boolean {
-  return (
-    typeof message === "object" &&
-    message !== null &&
-    typeof (message as { type?: unknown }).type === "string" &&
-    (message as { type: string }).type.startsWith("anchor:shelf-")
-  );
+  if (typeof message !== "object" || message === null) return false;
+  const type = (message as { type?: unknown }).type;
+  return typeof type === "string" && (type.startsWith("anchor:shelf-") || type === "anchor:seen");
 }
 
 // ---- Side panel → content script (tabs.sendMessage) ----

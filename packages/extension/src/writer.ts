@@ -1,3 +1,6 @@
+import { registrableDomain } from "@anchor/matcher";
+import { importFix } from "./fixfile.ts";
+import { SeenReportSchema, recordSeen } from "./health.ts";
 import { ShelfRequestSchema, type ShelfReply } from "./messages.ts";
 import {
   STORE_KEY,
@@ -8,7 +11,10 @@ import {
   removeButton,
   removeRoute,
   renameButton,
+  repickButton,
+  repickStep,
   setAdapt,
+  setHelperEmail,
   type Store,
 } from "./store.ts";
 
@@ -25,13 +31,24 @@ export interface StorageArea {
 export interface Sender {
   id?: string;
   url?: string;
+  /** Set for content scripts: the tab whose page sent it. */
+  tab?: { url?: string };
 }
 
 /**
  * The single writer for the shelf. Requests are applied one at a time (each read-modify-write
  * finishes before the next starts), so two quick saves can't overwrite each other.
+ *
+ * Content scripts may send one kind of request only: a page check (`anchor:seen`) about the
+ * site of their own tab. It can update health and add variants to that site's fingerprints;
+ * nothing else.
  */
-export function createWriter(area: StorageArea, extensionId: string, extensionOrigin: string) {
+export function createWriter(
+  area: StorageArea,
+  extensionId: string,
+  extensionOrigin: string,
+  now: () => string = () => new Date().toISOString(),
+) {
   let queue: Promise<unknown> = Promise.resolve();
 
   async function apply(change: (s: Store) => Store): Promise<ShelfReply> {
@@ -48,7 +65,32 @@ export function createWriter(area: StorageArea, extensionId: string, extensionOr
     return { ok: true };
   }
 
+  function queued(run: () => Promise<ShelfReply>): Promise<ShelfReply> {
+    const result = queue.then(run, run);
+    queue = result;
+    return result;
+  }
+
+  function seen(message: unknown, sender: Sender): Promise<ShelfReply> {
+    const page = sender.tab?.url;
+    if (sender.id !== extensionId || !page || page.startsWith(extensionOrigin)) {
+      return Promise.resolve({ ok: false, error: "not allowed" });
+    }
+    const report = SeenReportSchema.safeParse(message);
+    if (!report.success) return Promise.resolve({ ok: false, error: "invalid request" });
+    let site: string;
+    try {
+      site = registrableDomain(page);
+    } catch {
+      return Promise.resolve({ ok: false, error: "not allowed" });
+    }
+    if (report.data.site !== site) return Promise.resolve({ ok: false, error: "not allowed" });
+    return queued(() => apply((s) => recordSeen(s, report.data, now())));
+  }
+
   return function handle(message: unknown, sender: Sender): Promise<ShelfReply> {
+    if ((message as { type?: unknown } | null)?.type === "anchor:seen")
+      return seen(message, sender);
     if (sender.id !== extensionId || !sender.url?.startsWith(extensionOrigin)) {
       return Promise.resolve({ ok: false, error: "not allowed" });
     }
@@ -70,10 +112,16 @@ export function createWriter(area: StorageArea, extensionId: string, extensionOr
             return removeRoute(s, r.id);
           case "anchor:shelf-adapt-set":
             return setAdapt(s, r.settings);
+          case "anchor:shelf-repick":
+            return repickButton(s, r.id, r.fingerprint);
+          case "anchor:shelf-route-step-repick":
+            return repickStep(s, r.routeId, r.index, r.fingerprint);
+          case "anchor:shelf-import":
+            return importFix(s, r.fix);
+          case "anchor:shelf-helper-email":
+            return setHelperEmail(s, r.email);
         }
       });
-    const result = queue.then(run, run);
-    queue = result;
-    return result;
+    return queued(run);
   };
 }
