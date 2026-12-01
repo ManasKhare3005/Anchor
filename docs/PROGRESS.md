@@ -68,12 +68,45 @@ decision records are in `docs/decisions.md`.
     - clutter only covers what the site names as clutter
     - text size uses CSS zoom, which works in Chrome and Edge (other browsers aren't targeted yet)
 
+- **M5: Helper tools** (2026-12-01). Plan: `docs/plan-M5.md`.
+  - store schema v4: site health and the helper's email address; v1 to v3 migrate on read
+  - page check after each load:
+    - judges this site's buttons and task steps, grouped by the page they were recorded on, so another page's buttons are never called lost
+    - reports tiers, scores and the matcher's fixed reasons only
+    - content scripts may send this one request, and only about their own tab's site
+  - self-update: when two separate visits agree on a redesign, buttons and steps found for sure in a new form learn that form as a variant (at most 3, never with neighbor text)
+  - helper page (`helper.html`, linked from "For helpers"):
+    - each site's state in plain words
+    - each button: found, looks different or not found, with the matcher's reasons
+    - tasks with broken steps
+  - help note: "Email it to my helper" (`mailto:` with only the note, to the helper's saved address); Copy still there
+  - re-pick: "Pick again" for a button (keeps its name, id and place on the shelf); "Pick this step again" when a guided step is lost (the task carries on)
+  - fix file:
+    - a JSON file of buttons and tasks, saved through a blob link
+    - opening one shows what it will change before saving; bad files are refused calmly
+    - holds no health, setup answers or anything typed
+  - results:
+    - unit 129 + 138 + 81
+    - e2e 61/61 in Chromium and Edge
+    - on riverbank v2, only the right elements were learned from, and the shelf stays at 0 wrong afterwards
+  - untested / gaps:
+    - the page check runs once per page load, so single-page-app navigation isn't checked again
+    - the helper page isn't behind a PIN (question 3 is still open)
+    - the fix file is moved by hand (by design: no servers)
+    - export and import were tested in one browser with everything removed in between, not across two machines
+    - the `mailto:` link is checked, but opening a real email app isn't
+
 ## In progress
 
-- Nothing. M5 (Helper tools) waits for the go-ahead.
+- Nothing. M6 (Look-alike warning) waits for the go-ahead.
 
 ## Decisions made
 
+- 2026-12-01: The page check judges fingerprints grouped by the page they were recorded on. Another address's group is judged only when at least half of it is present. Otherwise every other page would report the home page's buttons as lost.
+- 2026-12-01: Content scripts may write one thing: a page check about their own tab's site (checked against the sender's tab URL). Everything else stays panel-only.
+- 2026-12-01: Self-update adds the new form as a variant and keeps the original (the old layout may come back, e.g. A/B tests). Only from "sure" matches on a redesign confirmed on two visits, never with neighbor text, at most 3 variants.
+- 2026-12-01: No PIN on the helper page for now (question 3 still open). The page shows no page content and changes nothing without the helper confirming, so opening it by accident is harmless. Cautious default until Manas decides.
+- 2026-12-01: "Open the helper page" is a plain link, not `tabs.create` (the Hard Rule 1 lint forbids scripted navigation, and a link needs no exception).
 - 2026-11-24: Text size is CSS `zoom` on `body`, not root font size (most sites size text in px, so it would do nothing) and not browser zoom (that's the person's own tool, Hard Rule 9). Anchor's overlays sit outside `body`, and Chrome 128+ reports zoom-scaled rects, so the ring stays on target (checked in e2e).
 - 2026-11-24: The contrast fix may recolour a fact (e.g. a faint price), keeping its hue. Its text and visibility never change. A fact you can't read isn't "shown"; Hard Rule 2 is checked on text and visibility.
 - 2026-11-24: Clutter is only what the site itself names as clutter, and never anything holding a fact. Hiding too little is clutter; hiding too much could hide a fact.
