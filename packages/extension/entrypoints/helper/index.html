@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Anchor for helpers</title>
+  </head>
+  <body>
+    <main aria-labelledby="title" class="helper-page">
+      <h1 id="title">Anchor for helpers</h1>
+      <p>
+        What Anchor noticed on each website: what changed, what it couldn't find, and which tasks
+        broke. Nothing here shows what is on the pages or anything typed.
+      </p>
+      <p id="status" role="status"></p>
+
+      <section aria-labelledby="sites-title">
+        <h2 id="sites-title">Websites</h2>
+        <div id="sites"></div>
+      </section>
+
+      <section aria-labelledby="email-title">
+        <h2 id="email-title">Help notes</h2>
+        <form id="email-form" novalidate>
+          <label for="email">Your email address, for "Email it to my helper"</label>
+          <input id="email" name="email" type="email" maxlength="200" autocomplete="off" />
+          <div class="row">
+            <button type="submit">Save the address</button>
+          </div>
+        </form>
+      </section>
+
+      <section aria-labelledby="fix-title">
+        <h2 id="fix-title">Fix file</h2>
+        <p>
+          A file with the buttons and tasks, to repair on another computer and send back. It holds
+          no page content and nothing typed.
+        </p>
+        <p>
+          <a id="export" class="button-link" download="anchor-fix.json" href="#">Save a fix file</a>
+        </p>
+        <label for="import">Open a fix file</label>
+        <input id="import" type="file" accept=".json,application/json" />
+        <div id="import-plan" hidden>
+          <p id="import-text"></p>
+          <div class="row">
+            <button type="button" id="import-use">Use this file</button>
+            <button type="button" id="import-cancel">Cancel</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

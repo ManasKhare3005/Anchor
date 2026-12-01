@@ -1,7 +1,7 @@
 /**
- * Hard Rule 7 is about what the person types into websites. This is Anchor's own name field in
- * the side panel, where the helper types the name a button should have on the shelf. Reading it
- * is the purpose of the field, so it is the one audited place the panel reads `.value`.
+ * Hard Rule 7 is about what the person types into websites. These are Anchor's own fields in
+ * its own pages: the name a button or task should have, the helper's email address. Reading them
+ * is the purpose of the field, so this is the one audited place Anchor reads `.value`.
  */
 export function readNameField(input: HTMLInputElement): string {
   // eslint-disable-next-line no-restricted-syntax -- audited: Anchor's own name field, not a page input

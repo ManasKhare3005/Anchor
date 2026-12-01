@@ -24,6 +24,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const status = $<HTMLParagraphElement>("status");
 const note = $<HTMLDivElement>("note");
 const noteText = $<HTMLParagraphElement>("note-text");
+const emailNote = $<HTMLAnchorElement>("email-note");
 const shelf = $<HTMLUListElement>("shelf");
 const manage = $<HTMLUListElement>("manage");
 const details = $<HTMLParagraphElement>("details");
@@ -74,6 +75,8 @@ let advance: ReturnType<typeof setTimeout> | undefined;
 /** The last thing said should survive the page load that follows it ("All done"). */
 let keepMessage: string | null = null;
 
+/** Where "Email it to my helper" sends the note (empty: the person picks in their email). */
+let helperEmail = "";
 /** The saved setup answers (null: not answered yet). */
 let savedAdapt: AdaptSettings | null = null;
 /** The store could be read (never start setup over data that couldn't be read). */
@@ -90,6 +93,17 @@ function say(message: string): void {
 function showNote(text: string | null): void {
   note.hidden = text === null;
   noteText.textContent = text ?? "";
+  emailNote.href = mailtoFor(text ?? "");
+}
+
+/**
+ * The help note as an email the person sends themselves (Hard Rule 6: nothing leaves unless the
+ * person sends it). Only the note: site, name or task and step, date.
+ */
+function mailtoFor(text: string): string {
+  const to = encodeURIComponent(helperEmail);
+  const subject = encodeURIComponent("Anchor needs a hand");
+  return `mailto:${to}?subject=${subject}&body=${encodeURIComponent(text)}`;
 }
 
 async function targetTab(): Promise<number | null> {
@@ -232,6 +246,8 @@ function renderRecorded(): void {
 async function loadButtons(): Promise<void> {
   const parsed = parseStore((await browser.storage.local.get(STORE_KEY))[STORE_KEY]);
   storeOk = parsed.ok;
+  helperEmail = parsed.ok ? parsed.store.helperEmail : "";
+  emailNote.href = mailtoFor(noteText.textContent ?? "");
   savedAdapt = parsed.ok ? parsed.store.adapt : null;
   buttons = parsed.ok && where ? buttonsFor(parsed.store, where.site) : [];
   routes = parsed.ok && where ? routesFor(parsed.store, where.site) : [];

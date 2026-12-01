@@ -23,7 +23,10 @@
       <div id="everyday">
         <div id="note" hidden>
           <p id="note-text"></p>
-          <button type="button" id="copy-note">Copy the help note</button>
+          <div class="row">
+            <button type="button" id="copy-note">Copy the help note</button>
+            <a id="email-note" class="button-link" href="mailto:">Email it to my helper</a>
+          </div>
         </div>
 
         <h2 id="shelf-title">My buttons</h2>
@@ -49,6 +52,11 @@
 
       <details id="helper">
         <summary>For helpers</summary>
+        <p>
+          <a id="open-helper" class="button-link" href="helper.html" target="_blank"
+            >Open the helper page</a
+          >
+        </p>
         <button type="button" id="remember">Remember a button</button>
         <form id="name-form" hidden>
           <label for="name">What should this button be called?</label>
