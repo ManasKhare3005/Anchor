@@ -44,6 +44,8 @@ export const WORDS = {
   setupSaved: "Saved. Websites will look like this from now on.",
   setupLater: "That's fine. I'll ask again next time.",
   changesBack: "Your changes are back.",
+  repicked: "Saved. Anchor will look for the button you picked.",
+  stepRepicked: "Saved. Let's carry on with the task.",
 } as const;
 
 export function messageFor(r: FindReply): string {

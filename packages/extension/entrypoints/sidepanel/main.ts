@@ -42,6 +42,7 @@ const guideTitle = $<HTMLHeadingElement>("guide-title");
 const guideProgress = $<HTMLParagraphElement>("guide-progress");
 const guideText = $<HTMLParagraphElement>("guide-text");
 const guideNext = $<HTMLButtonElement>("guide-next");
+const guideRepick = $<HTMLButtonElement>("guide-repick");
 const everyday = $<HTMLDivElement>("everyday");
 const helperBox = $<HTMLDetailsElement>("helper");
 const setupBox = $<HTMLElement>("setup");
@@ -57,6 +58,9 @@ let where: WhereReply | null = null;
 let buttons: Fingerprint[] = [];
 let routes: Route[] = [];
 let pending: Fingerprint | null = null;
+/** The helper is picking a lost button or task step again (M5). */
+let repicking:
+  { kind: "button"; id: string } | { kind: "step"; routeId: string; index: number } | null = null;
 
 /** A task being recorded: steps so far, all on one site. Lives here because pages reload. */
 let recording: { site: string; steps: Step[] } | null = null;
@@ -120,15 +124,67 @@ function button(label: string, onPress: () => void, className = ""): HTMLButtonE
   return b;
 }
 
-function manageItem(label: string, removeLabel: string, onRemove: () => void): HTMLLIElement {
+function manageItem(
+  label: string,
+  removeLabel: string,
+  onRemove: () => void,
+  repick?: { label: string; onPress: () => void },
+): HTMLLIElement {
   const li = document.createElement("li");
   li.className = "manage-item";
   const name = document.createElement("span");
   name.textContent = label;
+  li.append(name);
+  if (repick) {
+    const again = button("Pick again", repick.onPress, "remove");
+    again.setAttribute("aria-label", repick.label);
+    li.append(again);
+  }
   const rm = button("Remove", onRemove, "remove");
   rm.setAttribute("aria-label", removeLabel);
-  li.append(name, rm);
+  li.append(rm);
   return li;
+}
+
+/** Start picking on the page for a re-pick. */
+async function startRepick(what: NonNullable<typeof repicking>): Promise<void> {
+  showNote(null);
+  nameForm.hidden = true;
+  repicking = what;
+  const ok = await toPage<{ ok: boolean }>({ type: "anchor:pick-start" });
+  if (!ok) repicking = null;
+  say(ok ? WORDS.pickNow : WORDS.unsupported);
+}
+
+/** A re-picked element arrived from the page: save it in place of the lost one. */
+async function finishRepick(fp: Fingerprint): Promise<void> {
+  const what = repicking;
+  repicking = null;
+  if (!what) return;
+  if (what.kind === "button") {
+    const r = await toStore({ type: "anchor:shelf-repick", id: what.id, fingerprint: fp });
+    say(r.ok ? WORDS.repicked : WORDS.problem);
+    return;
+  }
+  const r = await toStore({
+    type: "anchor:shelf-route-step-repick",
+    routeId: what.routeId,
+    index: what.index,
+    fingerprint: fp,
+  });
+  if (!r.ok) {
+    say(WORDS.problem);
+    return;
+  }
+  await loadButtons();
+  const route = routes.find((x) => x.id === what.routeId);
+  if (guiding && route && guiding.route.id === route.id) {
+    guiding.route = route;
+    await sendStep();
+    if (guiding?.index === what.index) say(`${WORDS.stepRepicked} ${status.textContent ?? ""}`);
+  } else {
+    say(WORDS.stepRepicked);
+  }
 }
 
 function renderShelf(): void {
@@ -141,7 +197,10 @@ function renderShelf(): void {
   );
   manage.replaceChildren(
     ...buttons.map((fp) =>
-      manageItem(displayName(fp), `Remove ${displayName(fp)}`, () => void remove(fp)),
+      manageItem(displayName(fp), `Remove ${displayName(fp)}`, () => void remove(fp), {
+        label: `Pick ${displayName(fp)} again`,
+        onPress: () => void startRepick({ kind: "button", id: fp.id }),
+      }),
     ),
   );
   taskList.replaceChildren(
@@ -378,8 +437,10 @@ function renderGuideReply(reply: GuideReply): void {
   details.textContent = detailsFor(`Step ${index + 1}, ${label}`, reply);
   const lost = reply.tier === "unsure" && reply.state !== "logged-out" && !reply.detour;
   showNote(lost && where ? routeHelpNote(where.site, route.name, index, step, new Date()) : null);
-  // A lost step: once the helper has helped, the person can carry on with Next.
+  // A lost step: once the helper has helped, the person can carry on with Next, or the helper
+  // can pick the step again on the page.
   guideNext.hidden = step.kind === "click" && reply.tier !== "unsure";
+  guideRepick.hidden = !lost || !step.fingerprint;
 }
 
 async function sendStep(): Promise<void> {
@@ -395,6 +456,7 @@ async function sendStep(): Promise<void> {
   guideProgress.textContent = `Step ${index + 1} of ${route.steps.length}`;
   guideText.textContent = step.instruction;
   guideNext.hidden = step.kind === "click";
+  guideRepick.hidden = true;
   showNote(null);
   say(WORDS.looking);
   const next = route.steps[index + 1];
@@ -465,6 +527,11 @@ function stepDone(through: number): void {
     void sendStep();
   }, 400);
 }
+
+guideRepick.addEventListener("click", () => {
+  if (!guiding) return;
+  void startRepick({ kind: "step", routeId: guiding.route.id, index: guiding.index });
+});
 
 guideNext.addEventListener("click", () => {
   if (!guiding) return;
@@ -653,9 +720,14 @@ browser.runtime.onMessage.addListener((message: unknown, sender) => {
       if (guiding?.index === e.index) renderGuideReply(e.reply);
       break;
     case "anchor:pick-cancelled":
+      repicking = null;
       say(WORDS.pickCancelled);
       break;
     case "anchor:picked":
+      if (repicking) {
+        void finishRepick(e.fingerprint);
+        break;
+      }
       pending = e.fingerprint;
       nameInput.defaultValue = displayName(pending);
       nameForm.reset();
