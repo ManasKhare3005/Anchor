@@ -5,7 +5,13 @@ import { brokenSteps, type ItemHealth, type SiteHealth } from "../../src/health.
 import type { ShelfReply, ShelfRequest } from "../../src/messages.ts";
 import { readNameField } from "../../src/panel/name-field.ts";
 import { labelOf } from "../../src/route.ts";
-import { STORE_KEY, displayName, parseStore, type Store } from "../../src/store.ts";
+import {
+  STORE_KEY,
+  displayName,
+  parseStore,
+  type LookalikeSeen,
+  type Store,
+} from "../../src/store.ts";
 
 /**
  * The helper page (M5). Details for the helper: what changed on each site, what couldn't be
@@ -16,6 +22,7 @@ import { STORE_KEY, displayName, parseStore, type Store } from "../../src/store.
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $<HTMLParagraphElement>("status");
 const sitesBox = $<HTMLDivElement>("sites");
+const lookalikeBox = $<HTMLDivElement>("lookalikes");
 const emailForm = $<HTMLFormElement>("email-form");
 const emailInput = $<HTMLInputElement>("email");
 const exportLink = $<HTMLAnchorElement>("export");
@@ -151,9 +158,56 @@ function renderSite(s: Store, site: string): HTMLElement {
   return box;
 }
 
+const WHY: Record<LookalikeSeen["kind"], string> = {
+  letters: "it uses letters from another alphabet that look the same",
+  ending: "it has the same name with a different ending",
+  spelling: "it is spelled almost the same",
+  brand: "it has the website's name inside a different address",
+};
+
+function renderLookalikes(s: Store): void {
+  const entries = Object.entries(s.lookalikes).sort(([, a], [, b]) =>
+    b.lastSeen.localeCompare(a.lastSeen),
+  );
+  if (!entries.length) {
+    lookalikeBox.replaceChildren(el("p", "None so far."));
+    return;
+  }
+  const list = el("ul");
+  list.setAttribute("aria-label", "Websites that looked like yours");
+  for (const [domain, seen] of entries) {
+    const li = el("li");
+    li.append(
+      el(
+        "span",
+        `${domain} looked like ${seen.like}: ${WHY[seen.kind]}. ` +
+          `Warned ${seen.count} ${seen.count === 1 ? "time" : "times"}, ` +
+          `first ${day(seen.firstSeen)}, last ${day(seen.lastSeen)}.`,
+      ),
+    );
+    const fine = el("button", "This website is fine");
+    fine.type = "button";
+    fine.setAttribute("aria-label", `${domain} is fine`);
+    fine.addEventListener("click", () => {
+      void (async () => {
+        const r = await toStore({ type: "anchor:shelf-lookalike-fine", domain });
+        say(
+          r.ok
+            ? `Done. Anchor won't warn on ${domain} again.`
+            : "Something went wrong. Nothing was changed.",
+        );
+      })();
+    });
+    li.append(" ", fine);
+    list.append(li);
+  }
+  lookalikeBox.replaceChildren(list);
+}
+
 function render(): void {
   const s = store;
   if (!s) return;
+  renderLookalikes(s);
   const sites = [
     ...new Set([
       ...s.buttons.map((b) => b.site),

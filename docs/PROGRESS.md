@@ -102,12 +102,30 @@ decision records are in `docs/decisions.md`.
   - fixture: `fixtures/spa/index.html` (pushState router that draws each screen 300 ms later)
   - tests: 5 unit (jsdom, fake timers), 1 e2e (other screen checked after an in-app move and after Back, same visit id)
 
+- **M6: Look-alike warning** (2026-12-03). Plan: `docs/plan-M6.md`.
+  - `src/lookalike.ts` (pure, no dependency): punycode decoding, look-alike skeletons (Cyrillic, Greek, accents, `rn`/`m`, `0`/`o`...), spelling distance, brand words, other endings
+  - warns when the address is a near miss of a site with saved buttons or tasks **and** the page resembles it (a saved button found for sure, or the site's name in the title or main heading); letters from another alphabet warn regardless
+  - banner in its own Shadow DOM host (`data-anchor="lookalike"`), `role="alert"`, clicks pass through except on Close (44px, keyboard); Show original removes it; the side panel says the same words when idle
+  - helper page: "Websites that looked like yours" (domain, which site, why, count, dates) and "This website is fine"
+  - store v5: `lookalikes` (domain only, at most 50) and `fineDomains`; v1 to v4 migrate on read
+  - content scripts may report a warning only about their own tab; the writer judges the near miss itself
+  - the content script also runs on `http://*.test/*` (reserved name, never a real site) so e2e can serve look-alike domains; e2e maps `*.test` to the fixture server
+  - results: unit 174 + 138 + 81; e2e 65/65 in Chromium. Edge not yet run for M6 (the run was stopped by the system for low memory, not by a failure)
+  - untested / gaps:
+    - real look-alike sites: the content script still runs only on test hosts (host-permission question)
+    - the brand-in-title check reads only `title`, `h1` and `header`; a copied page with a renamed title and none of the person's buttons won't warn (unless its letters are from another alphabet)
+    - "other ending" warns on a real sister site (e.g. a `.co.uk` of a `.com` the person uses) if it looks alike; the helper can mark it fine
+
 ## In progress
 
-- Nothing. M6 (Look-alike warning) waits for the go-ahead.
+- Nothing. M6 is the last planned milestone.
 
 ## Decisions made
 
+- 2026-12-03: Look-alike resemblance needs a "sure" match of a saved button, not "fairly sure": "fairly" fired on another utility's own "Pay a bill" button in the fixtures.
+- 2026-12-03: Letters from another alphabet that spell one of the person's sites warn even when the page doesn't resemble it: there is almost no innocent use.
+- 2026-12-03: The warning has no "trust this site" button for the person (a phishing page wants exactly that click). Only the helper page can mark a website fine.
+- 2026-12-03: Only the look-alike's domain is stored for the helper, never the full address or page text.
 - 2026-12-03: In-app moves in a single-page app are the same visit as the page load (one visit id per load). They never count as the second visit a redesign needs; a real second load is still required. Cautious: a person flipping between screens once shouldn't confirm a redesign.
 - 2026-12-01: The page check judges fingerprints grouped by the page they were recorded on. Another address's group is judged only when at least half of it is present. Otherwise every other page would report the home page's buttons as lost.
 - 2026-12-01: Content scripts may write one thing: a page check about their own tab's site (checked against the sender's tab URL). Everything else stays panel-only.
@@ -178,7 +196,8 @@ decision records are in `docs/decisions.md`.
 
 1. Are the wrong-match targets (1% sure, 5% fairly sure) right? (after the first M1 report)
 2. License and public name for the repository.
-3. Should the helper page sit behind a simple PIN? (M5)
+3. Should the helper page sit behind a simple PIN? (M5) Manas, 2026-12-03: leave it for now, revisit once everything is built.
+4. Host permissions for real sites: the content script runs only on localhost and `*.test`. Look-alike warnings (M6) only help if it runs on every site; that needs broad host access ("Read and change all your data on all websites"). Which way?
 
 ## M1 notes so far (untuned placeholder thresholds)
 

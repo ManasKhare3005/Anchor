@@ -285,6 +285,20 @@ async function refresh(): Promise<void> {
     return;
   }
   if (!where) say(WORDS.unsupported);
+  else if (where.warning) say(where.warning);
+  else say(buttons.length || routes.length ? WORDS.ready : WORDS.empty);
+}
+
+/**
+ * The page's look-alike warning came or went (M6). Shown only when the panel is idle: it never
+ * talks over a task, a recording or another message.
+ */
+async function warningChanged(): Promise<void> {
+  const before = status.textContent ?? "";
+  const idle = [WORDS.ready, WORDS.empty, where?.warning ?? WORDS.ready].includes(before);
+  where = await toPage<WhereReply>({ type: "anchor:where" });
+  if (!idle || !where || recording || guiding || setup) return;
+  if (where.warning) say(where.warning);
   else say(buttons.length || routes.length ? WORDS.ready : WORDS.empty);
 }
 
@@ -723,6 +737,9 @@ browser.runtime.onMessage.addListener((message: unknown, sender) => {
   if (!event.success) return undefined;
   const e = event.data;
   switch (e.type) {
+    case "anchor:warning-changed":
+      void warningChanged();
+      break;
     case "anchor:recorded":
       if (recording && e.step.fingerprint?.site === recording.site) {
         recording.steps.push(e.step);

@@ -59,7 +59,14 @@ export const test = base.extend<Fixtures>({
     const context = await chromium.launchPersistentContext("", {
       // Default: Playwright's bundled Chromium. Set ANCHOR_E2E_CHANNEL=msedge to try Edge.
       channel: process.env.ANCHOR_E2E_CHANNEL ?? "chromium",
-      args: [`--disable-extensions-except=${EXTENSION_DIR}`, `--load-extension=${EXTENSION_DIR}`],
+      args: [
+        `--disable-extensions-except=${EXTENSION_DIR}`,
+        `--load-extension=${EXTENSION_DIR}`,
+        // M6: look-alike domains. *.test (reserved, never a real site) goes to the fixture
+        // server, and stays on plain http (no automatic https upgrade).
+        "--host-resolver-rules=MAP *.test 127.0.0.1",
+        "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
+      ],
     });
     await use(context);
     await context.close();

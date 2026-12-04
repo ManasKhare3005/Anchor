@@ -111,5 +111,5 @@ export async function goto(s: Shelf, url: string): Promise<void> {
     if (el) el.textContent = "";
   });
   await s.site.goto(url);
-  await expect(status(s)).toHaveText(/^(Tap a button|No buttons|Anchor can't)/);
+  await expect(status(s)).toHaveText(/^(Tap a button|No buttons|Anchor can't|Careful)/);
 }

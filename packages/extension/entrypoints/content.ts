@@ -9,6 +9,13 @@ import {
 } from "../src/messages.ts";
 import { adaptFromStore, adaptPause, adaptShow } from "../src/content/adapt/run.ts";
 import { pageReport } from "../src/content/check.ts";
+import {
+  hideLookalike,
+  lookalikeWarning,
+  showLookalike,
+  warningWords,
+  type Warning,
+} from "../src/content/lookalike.ts";
 import { watchSoftNavigation } from "../src/content/soft-nav.ts";
 import { removeOverlay } from "../src/content/overlay.ts";
 import { startPicking, stopPicking } from "../src/content/pick.ts";
@@ -17,12 +24,13 @@ import { point, stopPointing } from "../src/content/point.ts";
 import { startRecording, stopRecording } from "../src/content/record.ts";
 import { STORE_KEY, parseStore, type Store } from "../src/store.ts";
 
-// Restricted to fixture origins for now; widened per site later.
+// Restricted to fixture origins for now; widened per site later. `*.test` is a reserved name
+// (RFC 2606) that is never a real site: it lets e2e tests serve look-alike domains (M6).
 // Hard Rule 4: everything Anchor shows lives in Shadow DOM hosts marked data-anchor, Adapt's
 // styles in one marked <style>, and "Show original" removes all of it.
 // document_start: Adapt's stylesheet lands before the first paint, so the page doesn't jump.
 export default defineContentScript({
-  matches: ["http://localhost/*", "http://127.0.0.1/*"],
+  matches: ["http://localhost/*", "http://127.0.0.1/*", "http://*.test/*"],
   runAt: "document_start",
   main() {
     const send = (event: PageEvent) => void browser.runtime.sendMessage(event).catch(() => {});
@@ -54,14 +62,41 @@ export default defineContentScript({
       };
       attempt(2);
     };
-    window.addEventListener("load", () => setTimeout(check, 800), { once: true });
-    watchSoftNavigation(window, () => location.href, check);
+    // The look-alike warning (M6): once the page is there, and again whenever the store changes
+    // (the helper may mark the website as fine) or a single-page app draws a new screen.
+    let warning: Warning | null = null;
+    let warned = false;
+    let paused = false;
+    const warn = () => {
+      if (!latest || document.readyState !== "complete") return;
+      const was = warning !== null;
+      warning = lookalikeWarning(document, latest);
+      if (was !== (warning !== null)) send({ type: "anchor:warning-changed" });
+      if (!warning) {
+        hideLookalike();
+        return;
+      }
+      if (!paused) showLookalike(document, warning);
+      if (!warned) {
+        warned = true;
+        // For the helper page. The writer checks the domain against this tab and judges it itself.
+        void browser.runtime
+          .sendMessage({ type: "anchor:lookalike-seen", domain: warning.here })
+          .catch(() => {});
+      }
+    };
+    const settled = () => {
+      check();
+      warn();
+    };
+    window.addEventListener("load", () => setTimeout(settled, 800), { once: true });
+    watchSoftNavigation(window, () => location.href, settled);
 
     const readStore = async () => {
       const parsed = parseStore((await browser.storage.local.get(STORE_KEY))[STORE_KEY]);
       adaptFromStore(document, parsed.ok ? parsed.store : null);
       latest = parsed.ok ? parsed.store : null;
-      if (document.readyState === "complete") setTimeout(check, 800);
+      if (document.readyState === "complete") setTimeout(settled, 800);
     };
     void readStore();
     browser.storage.onChanged.addListener((changes, area) => {
@@ -90,6 +125,7 @@ export default defineContentScript({
           const reply: WhereReply = {
             site: registrableDomain(location.href),
             pagePattern: pagePatternOf(location.href),
+            ...(warning ? { warning: warningWords(warning) } : {}),
           };
           return Promise.resolve(reply);
         }
@@ -133,6 +169,9 @@ export default defineContentScript({
           stopGuiding();
           removeOverlay();
           adaptPause();
+          // Back on the next page load, like the rest of Anchor's changes.
+          paused = true;
+          hideLookalike();
           return Promise.resolve({ ok: true });
         case "anchor:adapt-show":
           adaptShow(document, r.settings);
