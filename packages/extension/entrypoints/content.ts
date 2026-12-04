@@ -9,6 +9,7 @@ import {
 } from "../src/messages.ts";
 import { adaptFromStore, adaptPause, adaptShow } from "../src/content/adapt/run.ts";
 import { pageReport } from "../src/content/check.ts";
+import { watchSoftNavigation } from "../src/content/soft-nav.ts";
 import { removeOverlay } from "../src/content/overlay.ts";
 import { startPicking, stopPicking } from "../src/content/pick.ts";
 import { guide, stopGuiding } from "../src/content/guide.ts";
@@ -26,18 +27,35 @@ export default defineContentScript({
   main() {
     const send = (event: PageEvent) => void browser.runtime.sendMessage(event).catch(() => {});
 
-    // The page check (M5): once per page load, after the page has settled, for the helper page
-    // and the fingerprint self-update. Reads the page; changes nothing on it.
+    // The page check (M5): after the page has settled, for the helper page and the fingerprint
+    // self-update. Once per address: once per load, and again when a single-page app moves to
+    // another address without loading. Reads the page; changes nothing on it.
+    // One visit id per load: in-app moves are the same visit, so they never count as the second
+    // visit a redesign needs (CLAUDE.md § Matching approach).
     const visitId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     let latest: Store | null = null;
-    let checked = false;
+    let checkedHref: string | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
-      if (checked || !latest || document.readyState !== "complete") return;
-      checked = true;
-      const report = pageReport(document, latest, visitId);
-      if (report) void browser.runtime.sendMessage(report).catch(() => {});
+      if (!latest || document.readyState !== "complete" || checkedHref === location.href) return;
+      checkedHref = location.href;
+      clearTimeout(retry);
+      const href = location.href;
+      // Nothing at all found may mean the screen is still drawing (a "Loading…" placeholder):
+      // look again a few times before reporting, so a slow screen isn't reported as lost.
+      const attempt = (left: number) => {
+        if (!latest || location.href !== href) return;
+        const report = pageReport(document, latest, visitId);
+        if (report && left > 0 && report.items.every((i) => i.status === "missing")) {
+          retry = setTimeout(() => attempt(left - 1), 1000);
+          return;
+        }
+        if (report) void browser.runtime.sendMessage(report).catch(() => {});
+      };
+      attempt(2);
     };
     window.addEventListener("load", () => setTimeout(check, 800), { once: true });
+    watchSoftNavigation(window, () => location.href, check);
 
     const readStore = async () => {
       const parsed = parseStore((await browser.storage.local.get(STORE_KEY))[STORE_KEY]);

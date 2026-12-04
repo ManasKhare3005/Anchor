@@ -90,11 +90,17 @@ decision records are in `docs/decisions.md`.
     - e2e 61/61 in Chromium and Edge
     - on riverbank v2, only the right elements were learned from, and the shelf stays at 0 wrong afterwards
   - untested / gaps:
-    - the page check runs once per page load, so single-page-app navigation isn't checked again
-    - the helper page isn't behind a PIN (question 3 is still open)
+    - ~~the page check runs once per page load~~ fixed 2026-12-03: single-page apps are checked again after each in-app address change (see below)
+    - the helper page isn't behind a PIN (question 3: Manas, 2026-12-03: leave it for now, revisit when everything is built)
     - the fix file is moved by hand (by design: no servers)
     - export and import were tested in one browser with everything removed in between, not across two machines
     - the `mailto:` link is checked, but opening a real email app isn't
+
+- **M5 follow-up: single-page apps** (2026-12-03).
+  - `src/content/soft-nav.ts` watches for in-app address changes (Navigation API, popstate, hashchange, or a re-render with a new address), waits until the page is quiet (800 ms, at most 5 s), then the page check runs again; at most 20 re-checks per load
+  - if nothing at all is found, the check looks again twice, 1 s apart, before reporting (a "Loading…" screen isn't reported as lost)
+  - fixture: `fixtures/spa/index.html` (pushState router that draws each screen 300 ms later)
+  - tests: 5 unit (jsdom, fake timers), 1 e2e (other screen checked after an in-app move and after Back, same visit id)
 
 ## In progress
 
@@ -102,6 +108,7 @@ decision records are in `docs/decisions.md`.
 
 ## Decisions made
 
+- 2026-12-03: In-app moves in a single-page app are the same visit as the page load (one visit id per load). They never count as the second visit a redesign needs; a real second load is still required. Cautious: a person flipping between screens once shouldn't confirm a redesign.
 - 2026-12-01: The page check judges fingerprints grouped by the page they were recorded on. Another address's group is judged only when at least half of it is present. Otherwise every other page would report the home page's buttons as lost.
 - 2026-12-01: Content scripts may write one thing: a page check about their own tab's site (checked against the sender's tab URL). Everything else stays panel-only.
 - 2026-12-01: Self-update adds the new form as a variant and keeps the original (the old layout may come back, e.g. A/B tests). Only from "sure" matches on a redesign confirmed on two visits, never with neighbor text, at most 3 variants.
