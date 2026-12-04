@@ -13,7 +13,27 @@ import { RouteSchema, clickInstruction, type Route } from "./route.ts";
  */
 
 export const STORE_KEY = "anchor";
-export const STORE_VERSION = 4;
+export const STORE_VERSION = 5;
+
+/** A registrable domain in its ASCII form ("xn--…" for other alphabets). */
+export const DomainSchema = z
+  .string()
+  .min(3)
+  .max(253)
+  .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/);
+
+/** A website that looked like one of the person's sites and was warned about (M6). Domain only. */
+export const LookalikeSeenSchema = z.object({
+  like: DomainSchema,
+  kind: z.enum(["letters", "ending", "spelling", "brand"]),
+  firstSeen: z.string().max(40),
+  lastSeen: z.string().max(40),
+  count: z.number().int().min(1),
+});
+export type LookalikeSeen = z.infer<typeof LookalikeSeenSchema>;
+
+/** At most this many look-alike websites are kept for the helper (the most recent). */
+export const MAX_LOOKALIKES = 50;
 
 export const StoreSchema = z.object({
   schemaVersion: z.literal(STORE_VERSION),
@@ -25,6 +45,15 @@ export const StoreSchema = z.object({
   health: HealthSchema,
   /** Where "Email it to my helper" sends the help note. Empty: the person chooses. */
   helperEmail: z.string(),
+  /** Websites that looked like the person's sites (M6, for the helper page). */
+  lookalikes: z.record(DomainSchema, LookalikeSeenSchema),
+  /** Domains the helper marked as fine: no look-alike warning there. */
+  fineDomains: z.array(DomainSchema).max(500),
+});
+
+/** Version 4 (M5): plus health and the helper's email. Migrated on read. */
+const StoreV4Schema = StoreSchema.omit({ lookalikes: true, fineDomains: true }).extend({
+  schemaVersion: z.literal(4),
 });
 
 /** Version 3 (M4): plus setup answers. Migrated on read; the next write stores version 4. */
@@ -60,6 +89,8 @@ export function emptyStore(): Store {
     adapt: null,
     health: {},
     helperEmail: "",
+    lookalikes: {},
+    fineDomains: [],
   };
 }
 
@@ -73,10 +104,15 @@ export function parseStore(raw: unknown): Parsed {
   if (raw === undefined) return { ok: true, store: emptyStore() };
   const r = StoreSchema.safeParse(raw);
   if (r.success) return { ok: true, store: r.data };
+  const v4 = StoreV4Schema.safeParse(raw);
+  if (v4.success)
+    return { ok: true, store: { ...emptyStore(), ...v4.data, schemaVersion: STORE_VERSION } };
   const v3 = StoreV3Schema.safeParse(raw);
-  if (v3.success) return { ok: true, store: { ...emptyStore(), ...v3.data, schemaVersion: 4 } };
+  if (v3.success)
+    return { ok: true, store: { ...emptyStore(), ...v3.data, schemaVersion: STORE_VERSION } };
   const v2 = StoreV2Schema.safeParse(raw);
-  if (v2.success) return { ok: true, store: { ...emptyStore(), ...v2.data, schemaVersion: 4 } };
+  if (v2.success)
+    return { ok: true, store: { ...emptyStore(), ...v2.data, schemaVersion: STORE_VERSION } };
   const v1 = StoreV1Schema.safeParse(raw);
   if (v1.success) return { ok: true, store: { ...emptyStore(), buttons: v1.data.buttons } };
   return { ok: false, error: "stored data is invalid" };
@@ -215,4 +251,34 @@ export const HelperEmailSchema = z.union([z.literal(""), z.email().max(200)]);
 
 export function setHelperEmail(store: Store, email: string): Store {
   return { ...store, helperEmail: HelperEmailSchema.parse(email.trim()) };
+}
+
+/** Note a look-alike warning for the helper page: domain, the site it resembled, why, when. */
+export function recordLookalike(
+  store: Store,
+  domain: string,
+  seen: Pick<LookalikeSeen, "like" | "kind">,
+  now: string,
+): Store {
+  const d = DomainSchema.parse(domain);
+  if (store.fineDomains.includes(d)) return store;
+  const before = store.lookalikes[d];
+  const entry = LookalikeSeenSchema.parse({
+    like: seen.like,
+    kind: seen.kind,
+    firstSeen: before?.firstSeen ?? now,
+    lastSeen: now,
+    count: (before?.count ?? 0) + 1,
+  });
+  const all = Object.entries({ ...store.lookalikes, [d]: entry });
+  all.sort(([, a], [, b]) => b.lastSeen.localeCompare(a.lastSeen));
+  return { ...store, lookalikes: Object.fromEntries(all.slice(0, MAX_LOOKALIKES)) };
+}
+
+/** The helper says this website is fine: no more warnings there. */
+export function markFine(store: Store, domain: string): Store {
+  const d = DomainSchema.parse(domain);
+  const lookalikes = Object.fromEntries(Object.entries(store.lookalikes).filter(([k]) => k !== d));
+  const fineDomains = store.fineDomains.includes(d) ? store.fineDomains : [...store.fineDomains, d];
+  return { ...store, lookalikes, fineDomains };
 }

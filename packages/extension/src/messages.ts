@@ -47,7 +47,17 @@ export const ShelfRequestSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("anchor:shelf-import"), fix: FixFileSchema }),
   z.object({ type: z.literal("anchor:shelf-helper-email"), email: z.string().max(200) }),
+  z.object({ type: z.literal("anchor:shelf-lookalike-fine"), domain: z.string().max(253) }),
 ]);
+
+/**
+ * A content script warned about a look-alike website (M6). The writer checks the domain against
+ * the sender's tab and works out the resemblance itself; only the domain is stored.
+ */
+export const LookalikeReportSchema = z.object({
+  type: z.literal("anchor:lookalike-seen"),
+  domain: z.string().max(253),
+});
 
 export type ShelfRequest = z.infer<typeof ShelfRequestSchema>;
 
@@ -57,7 +67,10 @@ export type ShelfReply = { ok: true } | { ok: false; error: string };
 export function isShelfRequest(message: unknown): boolean {
   if (typeof message !== "object" || message === null) return false;
   const type = (message as { type?: unknown }).type;
-  return typeof type === "string" && (type.startsWith("anchor:shelf-") || type === "anchor:seen");
+  return (
+    typeof type === "string" &&
+    (type.startsWith("anchor:shelf-") || type === "anchor:seen" || type === "anchor:lookalike-seen")
+  );
 }
 
 // ---- Side panel → content script (tabs.sendMessage) ----
@@ -106,6 +119,8 @@ export type ContentRequest = z.infer<typeof ContentRequestSchema>;
 export interface WhereReply {
   site: string;
   pagePattern: string;
+  /** The look-alike warning's words, when this page has one (M6). */
+  warning?: string;
 }
 
 // ---- Content script → side panel (runtime.sendMessage) ----
@@ -136,6 +151,8 @@ export const PageEventSchema = z.discriminatedUnion("type", [
     index: z.number().int().min(0),
     reply: GuideReplySchema,
   }),
+  /** The look-alike warning came or went on the page (M6): the panel asks again. */
+  z.object({ type: z.literal("anchor:warning-changed") }),
 ]);
 
 export type PageEvent = z.infer<typeof PageEventSchema>;

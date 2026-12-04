@@ -1,7 +1,8 @@
 import { registrableDomain } from "@anchor/matcher";
 import { importFix } from "./fixfile.ts";
 import { SeenReportSchema, recordSeen } from "./health.ts";
-import { ShelfRequestSchema, type ShelfReply } from "./messages.ts";
+import { nearMiss } from "./lookalike.ts";
+import { LookalikeReportSchema, ShelfRequestSchema, type ShelfReply } from "./messages.ts";
 import {
   STORE_KEY,
   StoreError,
@@ -15,6 +16,8 @@ import {
   repickStep,
   setAdapt,
   setHelperEmail,
+  markFine,
+  recordLookalike,
   type Store,
 } from "./store.ts";
 
@@ -39,7 +42,8 @@ export interface Sender {
  * The single writer for the shelf. Requests are applied one at a time (each read-modify-write
  * finishes before the next starts), so two quick saves can't overwrite each other.
  *
- * Content scripts may send one kind of request only: a page check (`anchor:seen`) about the
+ * Content scripts may send two kinds of report only, each about their own tab: a page check
+ * (`anchor:seen`) and a look-alike warning (`anchor:lookalike-seen`). Page check: about the
  * site of their own tab. It can update health and add variants to that site's fingerprints;
  * nothing else.
  */
@@ -88,9 +92,40 @@ export function createWriter(
     return queued(() => apply((s) => recordSeen(s, report.data, now())));
   }
 
+  /**
+   * A look-alike warning (M6), for the helper page. The domain must be the sender's own tab's,
+   * and the writer decides itself whether it is a near miss of the person's sites: a content
+   * script can't put an arbitrary domain on the helper page.
+   */
+  function lookalike(message: unknown, sender: Sender): Promise<ShelfReply> {
+    const page = sender.tab?.url;
+    if (sender.id !== extensionId || !page || page.startsWith(extensionOrigin)) {
+      return Promise.resolve({ ok: false, error: "not allowed" });
+    }
+    const report = LookalikeReportSchema.safeParse(message);
+    if (!report.success) return Promise.resolve({ ok: false, error: "invalid request" });
+    let host: string;
+    try {
+      host = new URL(page).hostname;
+    } catch {
+      return Promise.resolve({ ok: false, error: "not allowed" });
+    }
+    if (report.data.domain !== registrableDomain(page)) {
+      return Promise.resolve({ ok: false, error: "not allowed" });
+    }
+    return queued(() =>
+      apply((s) => {
+        const sites = [...s.buttons.map((b) => b.site), ...s.routes.map((r) => r.site)];
+        const miss = nearMiss(host, sites, s.fineDomains);
+        return miss ? recordLookalike(s, report.data.domain, miss, now()) : s;
+      }),
+    );
+  }
+
   return function handle(message: unknown, sender: Sender): Promise<ShelfReply> {
-    if ((message as { type?: unknown } | null)?.type === "anchor:seen")
-      return seen(message, sender);
+    const type = (message as { type?: unknown } | null)?.type;
+    if (type === "anchor:seen") return seen(message, sender);
+    if (type === "anchor:lookalike-seen") return lookalike(message, sender);
     if (sender.id !== extensionId || !sender.url?.startsWith(extensionOrigin)) {
       return Promise.resolve({ ok: false, error: "not allowed" });
     }
@@ -120,6 +155,8 @@ export function createWriter(
             return importFix(s, r.fix);
           case "anchor:shelf-helper-email":
             return setHelperEmail(s, r.email);
+          case "anchor:shelf-lookalike-fine":
+            return markFine(s, r.domain);
         }
       });
     return queued(run);

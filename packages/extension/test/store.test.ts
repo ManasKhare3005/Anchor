@@ -84,36 +84,54 @@ describe("store reducers", () => {
     );
     expect(parseStore({ schemaVersion: 4, buttons: [], routes: [], adapt: null }).ok).toBe(false);
     expect(parseStore({ ...emptyStore(), helperEmail: 5 }).ok).toBe(false);
-    expect(parseStore({ ...emptyStore(), schemaVersion: 5 }).ok).toBe(false);
+    expect(parseStore({ ...emptyStore(), schemaVersion: 6 }).ok).toBe(false);
+    expect(parseStore({ ...emptyStore(), lookalikes: { "Not A Domain": {} } }).ok).toBe(false);
+    expect(parseStore({ ...emptyStore(), fineDomains: ["http://x.test/"] }).ok).toBe(false);
     expect(parseStore({ schemaVersion: 1, buttons: [{ id: 1 }] }).ok).toBe(false);
   });
 });
 
 describe("schema migration", () => {
-  const fresh = { schemaVersion: 4, routes: [], adapt: null, health: {}, helperEmail: "" };
+  const fresh = {
+    schemaVersion: 5,
+    routes: [],
+    adapt: null,
+    health: {},
+    helperEmail: "",
+    lookalikes: {},
+    fineDomains: [],
+  };
 
-  it("reads version 1 (buttons only) as version 4 with no routes and setup not answered", () => {
+  it("reads version 1 (buttons only) as version 5 with no routes and setup not answered", () => {
     const r = parseStore({ schemaVersion: 1, buttons: [fp("a")] });
     expect(r.ok && r.store).toEqual({ ...fresh, buttons: [fp("a")] });
   });
 
-  it("reads version 2 (buttons and routes) as version 4 with setup not answered", () => {
+  it("reads version 2 (buttons and routes) as version 5 with setup not answered", () => {
     const r = parseStore({ schemaVersion: 2, buttons: [fp("a")], routes: [] });
     expect(r.ok && r.store).toEqual({ ...fresh, buttons: [fp("a")] });
   });
 
-  it("reads version 3 (setup answers) as version 4 with no health yet", () => {
+  it("reads version 3 (setup answers) as version 5 with no health yet", () => {
     const adapt = { text: "larger", targets: true, calm: false };
     const r = parseStore({ schemaVersion: 3, buttons: [fp("a")], routes: [], adapt });
     expect(r.ok && r.store).toEqual({ ...fresh, buttons: [fp("a")], adapt });
   });
 
-  it("the next write stores version 4 and keeps the buttons", async () => {
+  it("reads version 4 (health, helper email) as version 5 with no look-alikes yet", () => {
+    const v4 = { ...fresh, schemaVersion: 4, buttons: [fp("a")], helperEmail: "h@example.com" };
+    delete (v4 as Partial<typeof v4>).lookalikes;
+    delete (v4 as Partial<typeof v4>).fineDomains;
+    const r = parseStore(v4);
+    expect(r.ok && r.store).toEqual({ ...fresh, buttons: [fp("a")], helperEmail: "h@example.com" });
+  });
+
+  it("the next write stores version 5 and keeps the buttons", async () => {
     const area = fakeArea({ schemaVersion: 1, buttons: [fp("a")] });
     const write = createWriter(area, "ext", ORIGIN);
     expect((await write({ type: "anchor:shelf-add", fingerprint: fp("b") }, PANEL)).ok).toBe(true);
     const stored = area.data[STORE_KEY] as { schemaVersion: number; buttons: { id: string }[] };
-    expect(stored.schemaVersion).toBe(4);
+    expect(stored.schemaVersion).toBe(5);
     expect(stored.buttons.map((b) => b.id)).toEqual(["a", "b"]);
   });
 });
