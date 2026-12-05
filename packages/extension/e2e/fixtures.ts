@@ -14,7 +14,14 @@ const TYPES: Record<string, string> = {
   ".json": "application/json",
   ".css": "text/css",
   ".js": "text/javascript",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml",
+  ".svg": "image/svg+xml",
 };
+
+/** A strict page policy: only the site's own files; no inline `<style>`, `style=""` or scripts. */
+export const STRICT_PAGE_CSP =
+  "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'";
 
 /** Tiny static server for fixture pages on localhost (and `*.test`, mapped to it below). */
 function serveFixtures(): Promise<{ server: Server; origin: string }> {
@@ -27,7 +34,14 @@ function serveFixtures(): Promise<{ server: Server; origin: string }> {
     }
     readFile(file)
       .then((body) => {
-        res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+        const headers: Record<string, string> = {
+          "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+        };
+        // M7: `?csp=strict` serves the page the way many banks do: no inline styles or scripts.
+        if (new URL(req.url ?? "/", "http://x").searchParams.get("csp") === "strict") {
+          headers["content-security-policy"] = STRICT_PAGE_CSP;
+        }
+        res.writeHead(200, headers);
         res.end(body);
       })
       .catch(() => res.writeHead(404).end());
