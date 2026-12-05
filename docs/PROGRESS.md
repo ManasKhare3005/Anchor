@@ -93,8 +93,8 @@ decision records are in `docs/decisions.md`.
     - ~~the page check runs once per page load~~ fixed 2026-12-03: single-page apps are checked again after each in-app address change (see below)
     - the helper page isn't behind a PIN (question 3: Manas, 2026-12-03: leave it for now, revisit when everything is built)
     - the fix file is moved by hand (by design: no servers)
-    - export and import were tested in one browser with everything removed in between, not across two machines
-    - the `mailto:` link is checked, but opening a real email app isn't
+    - ~~export and import were tested in one browser, not across two machines~~ M7: two separate browser profiles
+    - the `mailto:` link is checked, but opening a real email app isn't (now in `docs/manual-checks.md`)
 
 - **M5 follow-up: single-page apps** (2026-12-03).
   - `src/content/soft-nav.ts` watches for in-app address changes (Navigation API, popstate, hashchange, or a re-render with a new address), waits until the page is quiet (800 ms, at most 5 s), then the page check runs again; at most 20 re-checks per load
@@ -113,18 +113,33 @@ decision records are in `docs/decisions.md`.
   - results: unit 174 + 138 + 81; e2e 65/65 in Chromium. Edge not yet run for M6 (the run was stopped by the system for low memory, not by a failure)
   - untested / gaps:
     - real look-alike sites: none tested (fixtures only, by design); the script now runs on real sites (D-020)
-    - the brand-in-title check reads only `title`, `h1` and `header`; a copied page with a renamed title and none of the person's buttons won't warn (unless its letters are from another alphabet)
+    - ~~the brand-in-title check reads only `title`, `h1` and `header`~~ widened in M7: also site-name tags and logo alt text. A copied page that hides its name everywhere and has none of the person's buttons still won't warn (unless its letters are from another alphabet)
     - "other ending" warns on a real sister site (e.g. a `.co.uk` of a `.com` the person uses) if it looks alike; the helper can mark it fine
 
 - **Every website** (2026-12-05, D-020). The content script runs on every `http` and `https` page (top frame), so the look-alike warning and Adapt work on real sites. No host permissions, no `file://`. On a site with nothing saved it stores nothing.
   - tests: manifest e2e pins the match list; look-alike e2e checks an unrelated site leaves no trace
 
+- **M7: Hardening** (2026-12-05, Manas chose it after M6). Plan: `docs/plan-M7.md`. No new features.
+  - strict-CSP pages (no inline styles or scripts, as many banks send): ring, banner and Adapt keep their looks; Show original removes all. Nothing to fix: Chrome lets content-script styles through (e2e proves the policy was in force)
+  - non-pages: the content script now stands down on text, JSON, XML, SVG and other files (before, text and JSON got Adapt's zoom)
+  - large pages (21,000 elements, 6,000 buttons and links): Anchor's own Adapt work 2.6 s → 0.55 s; page check about 2 s → 0.35 s; look-alike check 0.17 s. Text work is cached per string, and the page check indexes the page once. Match results unchanged (benchmark numbers identical). Budgets in an e2e test.
+  - the browser's own relayout for Adapt's styles on that page is 1.2–1.4 s (bigger text and spacing reflow everything). It is the browser's work to show the page and is not counted in the budget
+  - look-alike: also reads `og:site_name`, `application-name`, logo alt text in the header or home link, and the home link's label. Body text is still ignored
+  - fix file: made in one browser profile, opened in a fresh second one, and used there (button found, task listed)
+  - `docs/manual-checks.md`: 9 checks no test can do (install prompt, toolbar click, email app, clipboard, screen reader, high contrast, browser zoom, a big real page)
+  - benchmark report regenerated: only change is riverbank v2 site state now "redesign" (stale since the 2026-11-24 presence floor; same result without the M7 changes)
+  - results: unit 176 + 138 + 81; e2e 70/70 in Chromium. Edge not run: stopped twice by the system for low memory (during the build, before any test), never by a failure
+  - untested / gaps: Edge e2e for M6 and M7 (low memory); the manual checks; the Adapt relayout cost on very large pages (browser-side)
+
 ## In progress
 
-- Nothing. M6 is the last planned milestone.
+- Nothing. M7 is done; no milestone is planned after it.
 
 ## Decisions made
 
+- 2026-12-05: Files that aren't web pages (text, JSON, XML, SVG, images) get nothing from Anchor, not even Adapt: they're files, not pages, and the cautious choice is to leave them as served.
+- 2026-12-05: Large-page budgets count Anchor's own work only. Relaying out the page for Adapt's bigger text is the browser's work, done to show the page either way.
+- 2026-12-05: Look-alike names are read only where a page names itself (title, headings, header, site-name tags, logos, home link), never body text: any page may mention a bank.
 - 2026-12-05: The content script runs on every http(s) website, top frame only (Manas approved broad access; D-020). `<all_urls>` and `file://` not needed.
 - 2026-12-03: Look-alike resemblance needs a "sure" match of a saved button, not "fairly sure": "fairly" fired on another utility's own "Pay a bill" button in the fixtures.
 - 2026-12-03: Letters from another alphabet that spell one of the person's sites warn even when the page doesn't resemble it: there is almost no innocent use.
