@@ -23,15 +23,38 @@ function siteFingerprints(store: Store, site: string): Fingerprint[] {
   ];
 }
 
+/** Where a page says whose site it is: never body text, which may mention anyone. */
+const NAME_PLACES = [
+  "h1",
+  "header",
+  "meta[property='og:site_name']",
+  "meta[name='application-name']",
+  // Logos: an image's alt text in the header, or in a link to the home page.
+  "header img[alt]",
+  "a[href='/'] img[alt]",
+  "[role='banner'] img[alt]",
+  "a[href='/'][aria-label]",
+].join(", ");
+
+function nameText(el: Element): string {
+  if (el.tagName === "META") return el.getAttribute("content") ?? "";
+  if (el.tagName === "IMG") return el.getAttribute("alt") ?? "";
+  if (el.tagName === "A" && el.hasAttribute("aria-label")) {
+    return `${el.getAttribute("aria-label") ?? ""} ${el.textContent ?? ""}`;
+  }
+  return el.textContent ?? "";
+}
+
 /**
  * Does this page resemble the site? One of its saved buttons or task steps is found for sure (a
- * copied page), or its name is in the title or a main heading. "Fairly sure" is not enough: it
- * fires on any site with a similar button (another utility's "Pay a bill").
+ * copied page), or its name is where a page names itself: the title, a main heading, the header,
+ * the site-name tags, or a logo's alt text. "Fairly sure" is not enough: it fires on any site
+ * with a similar button (another utility's "Pay a bill").
  */
 export function resembles(doc: Document, store: Store, site: string): boolean {
   const brand = skeleton(brandOf(site));
   if (brand) {
-    const text = [doc.title, ...[...doc.querySelectorAll("h1, header")].map((e) => e.textContent)]
+    const text = [doc.title, ...[...doc.querySelectorAll(NAME_PLACES)].slice(0, 50).map(nameText)]
       .join(" ")
       .slice(0, 5000);
     if (
