@@ -54,6 +54,45 @@ function serveFixtures(): Promise<{ server: Server; origin: string }> {
   );
 }
 
+/** A browser with the built extension loaded, on its own fresh profile (a separate "computer"). */
+export async function launchBrowser(): Promise<BrowserContext> {
+  return chromium.launchPersistentContext("", {
+    // Default: Playwright's bundled Chromium. Set ANCHOR_E2E_CHANNEL=msedge to try Edge.
+    channel: process.env.ANCHOR_E2E_CHANNEL ?? "chromium",
+    args: [
+      `--disable-extensions-except=${EXTENSION_DIR}`,
+      `--load-extension=${EXTENSION_DIR}`,
+      // M6: look-alike domains. *.test (reserved, never a real site) goes to the fixture
+      // server, and stays on plain http (no automatic https upgrade).
+      "--host-resolver-rules=MAP *.test 127.0.0.1",
+      "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
+    ],
+  });
+}
+
+export async function workerOf(context: BrowserContext): Promise<Worker> {
+  return context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+}
+
+/** As if setup was answered "No" to everything (tests of the shelf and tasks start here). */
+export async function answerSetup(sw: Worker): Promise<void> {
+  await sw.evaluate(async () => {
+    const c = (
+      globalThis as unknown as {
+        chrome: { storage: { local: { set(items: object): Promise<void> } } };
+      }
+    ).chrome;
+    await c.storage.local.set({
+      anchor: {
+        schemaVersion: 3,
+        buttons: [],
+        routes: [],
+        adapt: { text: "normal", targets: false, calm: false },
+      },
+    });
+  });
+}
+
 interface Fixtures {
   /**
    * Start as a fresh install, with the setup questions not answered yet. Off by default: tests of
@@ -70,40 +109,13 @@ export const test = base.extend<Fixtures>({
   firstRun: [false, { option: true }],
   // eslint-disable-next-line no-empty-pattern
   context: async ({}, use) => {
-    const context = await chromium.launchPersistentContext("", {
-      // Default: Playwright's bundled Chromium. Set ANCHOR_E2E_CHANNEL=msedge to try Edge.
-      channel: process.env.ANCHOR_E2E_CHANNEL ?? "chromium",
-      args: [
-        `--disable-extensions-except=${EXTENSION_DIR}`,
-        `--load-extension=${EXTENSION_DIR}`,
-        // M6: look-alike domains. *.test (reserved, never a real site) goes to the fixture
-        // server, and stays on plain http (no automatic https upgrade).
-        "--host-resolver-rules=MAP *.test 127.0.0.1",
-        "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
-      ],
-    });
+    const context = await launchBrowser();
     await use(context);
     await context.close();
   },
   serviceWorker: async ({ context, firstRun }, use) => {
-    const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
-    if (!firstRun) {
-      await sw.evaluate(async () => {
-        const c = (
-          globalThis as unknown as {
-            chrome: { storage: { local: { set(items: object): Promise<void> } } };
-          }
-        ).chrome;
-        await c.storage.local.set({
-          anchor: {
-            schemaVersion: 3,
-            buttons: [],
-            routes: [],
-            adapt: { text: "normal", targets: false, calm: false },
-          },
-        });
-      });
-    }
+    const sw = await workerOf(context);
+    if (!firstRun) await answerSetup(sw);
     await use(sw);
   },
   extensionId: async ({ serviceWorker }, use) => {
