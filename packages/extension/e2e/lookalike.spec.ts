@@ -62,6 +62,11 @@ test("the real site gets no warning; near-miss addresses that look like it do", 
   // Another website altogether: nothing.
   await visit(s, at(fixtureOrigin, "brightline.test", BRIGHTLINE));
   await expect(s.site.locator('[data-anchor="lookalike"]')).toHaveCount(0);
+  // The page script runs on every website (D-020); one with nothing saved leaves no trace.
+  type Trace = { anchor: { health: object; lookalikes: object } };
+  const trace = (JSON.parse(await storedJson(sw)) as Trace).anchor;
+  expect(Object.keys(trace.health)).not.toContain("brightline.test");
+  expect(trace.lookalikes).toEqual({});
 
   for (const host of ["rlverbank.test", "www.riverbank-login.test", ascii("rіverbank.test")]) {
     await visit(s, at(fixtureOrigin, host, RIVERBANK));

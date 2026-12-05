@@ -16,7 +16,7 @@ const TYPES: Record<string, string> = {
   ".js": "text/javascript",
 };
 
-/** Tiny static server for fixture pages on localhost (the only origin the content script runs on). */
+/** Tiny static server for fixture pages on localhost (and `*.test`, mapped to it below). */
 function serveFixtures(): Promise<{ server: Server; origin: string }> {
   const server = createServer((req, res) => {
     const urlPath = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);

@@ -7,6 +7,8 @@ interface ChromeInWorker {
     getManifest(): {
       manifest_version: number;
       permissions?: string[];
+      host_permissions?: string[];
+      content_scripts?: { matches?: string[]; all_frames?: boolean }[];
       side_panel?: { default_path?: string };
       content_security_policy?: { extension_pages?: string };
     };
@@ -22,12 +24,20 @@ test("service worker registers", async ({ serviceWorker }) => {
   expect(serviceWorker.url()).toMatch(/^chrome-extension:\/\/[a-p]{32}\/background\.js$/);
 });
 
-test("manifest: MV3, minimal permissions, side panel, strict CSP", async ({ serviceWorker }) => {
+test("manifest: MV3, minimal permissions, every http(s) site, side panel, strict CSP", async ({
+  serviceWorker,
+}) => {
   const manifest = await serviceWorker.evaluate(() =>
     (globalThis as unknown as { chrome: ChromeInWorker }).chrome.runtime.getManifest(),
   );
   expect(manifest.manifest_version).toBe(3);
   expect(manifest.permissions?.sort()).toEqual(["sidePanel", "storage"]);
+  // D-020: the page script runs on every http(s) website (look-alike warning, Adapt); no other
+  // host access, no file:// pages, no frames.
+  expect(manifest.host_permissions ?? []).toEqual([]);
+  expect(manifest.content_scripts?.map((c) => [c.matches?.sort(), c.all_frames ?? false])).toEqual([
+    [["http://*/*", "https://*/*"], false],
+  ]);
   expect(manifest.side_panel?.default_path).toBe("sidepanel.html");
   expect(manifest.content_security_policy?.extension_pages).toBe(STRICT_CSP);
 });

@@ -35,7 +35,7 @@ Requires Node 24+ (see `.nvmrc`). Run from the repository root.
 | Lint / format | `npm run lint` / `npm run format` |
 | Dev mode (hot reload) | `npm run dev -w @anchor/extension` (opens a browser with the extension; dev builds skip the strict CSP) |
 
-**Load in Chrome or Edge by hand:** `npm run build`, open `chrome://extensions` (Edge: `edge://extensions`), turn on Developer mode, click "Load unpacked", choose `packages/extension/.output/chrome-mv3`. Click the Anchor toolbar icon to open the side panel. The content script runs only on `http://localhost` and `http://127.0.0.1` for now.
+**Load in Chrome or Edge by hand:** `npm run build`, open `chrome://extensions` (Edge: `edge://extensions`), turn on Developer mode, click "Load unpacked", choose `packages/extension/.output/chrome-mv3`. Click the Anchor toolbar icon to open the side panel. The content script runs on every `http` and `https` website (D-020); e2e tests use only `localhost` and `*.test` fixture hosts.
 
 ## The product in brief
 

@@ -80,7 +80,7 @@ Each entry: the decision, why, and the alternatives considered. Newest last. Cha
   there's real UI.
 - **Why:** No UI to build yet, so nothing to justify a choice with.
 
-## D-008 — Minimal permissions; content script limited to localhost for now (_Updated by D-017_)
+## D-008 — Minimal permissions; content script limited to localhost for now (_Updated by D-017, D-020_)
 
 - **Date:** 2026-11-14 · **Phase:** 0
 - **Decision:** The manifest requests only `storage`. The content script matches only
@@ -207,3 +207,19 @@ Each entry: the decision, why, and the alternatives considered. Newest last. Cha
   way, so ignoring it lost a strong signal.
 - **Guarded by:** tests that every other input type (text, email, search, tel, password, hidden,
   number, checkbox, image) is never read, plus the existing typed-value tests.
+
+## D-020 — The content script runs on every http(s) website
+
+- **Date:** 2026-12-05 · **Milestone:** after M6 (Manas approved)
+- **Decision:** The content script matches `http://*/*` and `https://*/*`, top frame only. No
+  `host_permissions`, no `<all_urls>` (so no `file://` pages), no new API permissions. Chrome shows
+  this at install as "Read and change all your data on all websites".
+- **Why:** The look-alike warning (M6) only helps on the page that imitates a site, which by
+  definition is not one the person saved. Adapt is meant for every website too.
+- **Limits that keep it safe:** on a site with nothing saved the script reads the address and,
+  only for a near miss, the page's title, headings and buttons. It stores nothing except a
+  look-alike's domain. It makes no network requests (Hard Rule 6, CSP and bundle scan unchanged).
+- **Guarded by:** the manifest e2e test pins the match list and the empty host permissions; the
+  look-alike e2e test checks an unrelated site leaves no trace in storage.
+- **Alternatives:** optional host permissions requested per site (the warning could never fire on
+  an unknown imitation); `<all_urls>` (adds `file://` and more, not needed).

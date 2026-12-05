@@ -112,9 +112,12 @@ decision records are in `docs/decisions.md`.
   - the content script also runs on `http://*.test/*` (reserved name, never a real site) so e2e can serve look-alike domains; e2e maps `*.test` to the fixture server
   - results: unit 174 + 138 + 81; e2e 65/65 in Chromium. Edge not yet run for M6 (the run was stopped by the system for low memory, not by a failure)
   - untested / gaps:
-    - real look-alike sites: the content script still runs only on test hosts (host-permission question)
+    - real look-alike sites: none tested (fixtures only, by design); the script now runs on real sites (D-020)
     - the brand-in-title check reads only `title`, `h1` and `header`; a copied page with a renamed title and none of the person's buttons won't warn (unless its letters are from another alphabet)
     - "other ending" warns on a real sister site (e.g. a `.co.uk` of a `.com` the person uses) if it looks alike; the helper can mark it fine
+
+- **Every website** (2026-12-05, D-020). The content script runs on every `http` and `https` page (top frame), so the look-alike warning and Adapt work on real sites. No host permissions, no `file://`. On a site with nothing saved it stores nothing.
+  - tests: manifest e2e pins the match list; look-alike e2e checks an unrelated site leaves no trace
 
 ## In progress
 
@@ -122,6 +125,7 @@ decision records are in `docs/decisions.md`.
 
 ## Decisions made
 
+- 2026-12-05: The content script runs on every http(s) website, top frame only (Manas approved broad access; D-020). `<all_urls>` and `file://` not needed.
 - 2026-12-03: Look-alike resemblance needs a "sure" match of a saved button, not "fairly sure": "fairly" fired on another utility's own "Pay a bill" button in the fixtures.
 - 2026-12-03: Letters from another alphabet that spell one of the person's sites warn even when the page doesn't resemble it: there is almost no innocent use.
 - 2026-12-03: The warning has no "trust this site" button for the person (a phishing page wants exactly that click). Only the helper page can mark a website fine.
@@ -197,7 +201,7 @@ decision records are in `docs/decisions.md`.
 1. Are the wrong-match targets (1% sure, 5% fairly sure) right? (after the first M1 report)
 2. License and public name for the repository.
 3. Should the helper page sit behind a simple PIN? (M5) Manas, 2026-12-03: leave it for now, revisit once everything is built.
-4. Host permissions for real sites: the content script runs only on localhost and `*.test`. Look-alike warnings (M6) only help if it runs on every site; that needs broad host access ("Read and change all your data on all websites"). Which way?
+4. Host permissions for real sites: the content script runs only on localhost and `*.test`. Look-alike warnings (M6) only help if it runs on every site; that needs broad host access ("Read and change all your data on all websites"). Which way? Manas, 2026-12-05: take it (D-020).
 
 ## M1 notes so far (untuned placeholder thresholds)
 

@@ -24,13 +24,14 @@ import { point, stopPointing } from "../src/content/point.ts";
 import { startRecording, stopRecording } from "../src/content/record.ts";
 import { STORE_KEY, parseStore, type Store } from "../src/store.ts";
 
-// Restricted to fixture origins for now; widened per site later. `*.test` is a reserved name
-// (RFC 2606) that is never a real site: it lets e2e tests serve look-alike domains (M6).
+// Every http(s) website (D-020): the look-alike warning (M6) only helps if Anchor is on the
+// page that imitates a site, and Adapt is for every website. On a site with nothing saved it
+// reads only the address and, for a near miss, the page; it stores nothing but that domain.
 // Hard Rule 4: everything Anchor shows lives in Shadow DOM hosts marked data-anchor, Adapt's
 // styles in one marked <style>, and "Show original" removes all of it.
 // document_start: Adapt's stylesheet lands before the first paint, so the page doesn't jump.
 export default defineContentScript({
-  matches: ["http://localhost/*", "http://127.0.0.1/*", "http://*.test/*"],
+  matches: ["http://*/*", "https://*/*"],
   runAt: "document_start",
   main() {
     const send = (event: PageEvent) => void browser.runtime.sendMessage(event).catch(() => {});
