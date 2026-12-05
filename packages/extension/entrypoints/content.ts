@@ -16,6 +16,7 @@ import {
   warningWords,
   type Warning,
 } from "../src/content/lookalike.ts";
+import { isWebPage } from "../src/content/page-kind.ts";
 import { watchSoftNavigation } from "../src/content/soft-nav.ts";
 import { removeOverlay } from "../src/content/overlay.ts";
 import { startPicking, stopPicking } from "../src/content/pick.ts";
@@ -34,6 +35,9 @@ export default defineContentScript({
   matches: ["http://*/*", "https://*/*"],
   runAt: "document_start",
   main() {
+    // Text, JSON, XML, SVG and other files are not pages: no Adapt, no checks, no replies (the
+    // side panel then says it can't help here). Known at document_start from the response type.
+    if (!isWebPage(document)) return;
     const send = (event: PageEvent) => void browser.runtime.sendMessage(event).catch(() => {});
 
     // The page check (M5): after the page has settled, for the helper page and the fingerprint
