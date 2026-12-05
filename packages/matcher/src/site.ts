@@ -1,4 +1,10 @@
-import { indexPage, match, type MatchOptions, DEFAULT_THRESHOLDS } from "./match.ts";
+import {
+  indexPage,
+  match,
+  type MatchOptions,
+  type PageIndex,
+  DEFAULT_THRESHOLDS,
+} from "./match.ts";
 import type { Fingerprint, MatchResult } from "./types.ts";
 
 /**
@@ -59,19 +65,26 @@ function hasLoginForm(root: Document | Element): boolean {
   return root.querySelector("input[type='password' i]") !== null;
 }
 
+/**
+ * `root` may be a ready index (with the document it came from), so several judgements on one page
+ * share one pass over it.
+ */
 export function classifySite(
-  root: Document | Element,
+  root: Document | Element | { doc: Document | Element; index: PageIndex },
   fps: readonly Fingerprint[],
   visitId: string,
   opts: MatchOptions = {},
 ): SiteObservation {
-  const index = indexPage(root);
+  // Not a DOM node: a ready index. (`"index" in root` would also be true for an <option>.)
+  const ready = "nodeType" in root ? null : root;
+  const index = ready ? ready.index : indexPage(root as Document | Element);
+  const scope = ready ? ready.doc : (root as Document | Element);
   const features: FeatureObservation[] = fps.map((fp) => {
     const result = match(index, fp, opts);
     const status = statusOf(result, opts);
     return { fingerprintId: fp.id, status, changed: changedFrom(result), result };
   });
-  const loginFormPresent = hasLoginForm(root);
+  const loginFormPresent = hasLoginForm(scope);
 
   const total = features.length;
   const present = features.filter((f) => f.status !== "missing").length;

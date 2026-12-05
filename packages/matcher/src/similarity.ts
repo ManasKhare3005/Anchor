@@ -54,6 +54,31 @@ function dice<T>(a: readonly T[], b: readonly T[]): number {
   return (2 * common) / (a.length + b.length);
 }
 
+/** A multiset, counted once so comparing two of them needs no new map. */
+interface Bag {
+  size: number;
+  counts: Map<string, number>;
+}
+
+function bagOf(items: readonly string[]): Bag {
+  const counts = new Map<string, number>();
+  for (const x of items) counts.set(x, (counts.get(x) ?? 0) + 1);
+  return { size: items.length, counts };
+}
+
+/** `dice` on bags: the same value (shared items counted with multiplicity). */
+function diceBags(a: Bag, b: Bag): number {
+  if (!a.size && !b.size) return 1;
+  if (!a.size || !b.size) return 0;
+  const [small, large] = a.counts.size <= b.counts.size ? [a, b] : [b, a];
+  let common = 0;
+  for (const [x, c] of small.counts) {
+    const d = large.counts.get(x);
+    if (d) common += Math.min(c, d);
+  }
+  return (2 * common) / (a.size + b.size);
+}
+
 function trigrams(s: string): string[] {
   const padded = `  ${s} `;
   const out: string[] = [];
@@ -68,22 +93,54 @@ function jaccard<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): number {
   return inter / (a.size + b.size - inter);
 }
 
+/**
+ * What text similarity needs from one string, worked out once. A page's candidates are compared
+ * with every saved button, so each candidate string used to be normalized and split again for
+ * each one; on large pages that was most of the matching time (M7). Same values, computed once.
+ */
+interface TextFeatures {
+  n: string;
+  tokens: Bag;
+  grams: Bag;
+  /** Only labels need concepts; worked out on first use. */
+  concepts?: ReadonlySet<string>;
+}
+
+const MAX_CACHED = 50_000;
+const textCache = new Map<string, TextFeatures>();
+
+function features(raw: string): TextFeatures {
+  let f = textCache.get(raw);
+  if (f) return f;
+  if (textCache.size >= MAX_CACHED) textCache.clear();
+  const n = normalize(raw);
+  f = { n, tokens: bagOf(tokens(n)), grams: bagOf(trigrams(n)) };
+  textCache.set(raw, f);
+  return f;
+}
+
+function concepts(raw: string): ReadonlySet<string> {
+  const f = features(raw);
+  f.concepts ??= conceptsOf(raw);
+  return f.concepts;
+}
+
 /** Text similarity: exact match 1; otherwise token overlap blended with character trigrams. */
 export function textSimilarity(remembered: string, candidate: string): number | null {
-  const a = normalize(remembered);
-  if (!a) return null;
-  const b = normalize(candidate);
-  if (!b) return 0;
-  if (a === b) return 1;
-  const tokenScore = dice(tokens(a), tokens(b));
-  const charScore = dice(trigrams(a), trigrams(b));
+  const a = features(remembered);
+  if (!a.n) return null;
+  const b = features(candidate);
+  if (!b.n) return 0;
+  if (a.n === b.n) return 1;
+  const tokenScore = diceBags(a.tokens, b.tokens);
+  const charScore = diceBags(a.grams, b.grams);
   return 0.6 * tokenScore + 0.4 * charScore;
 }
 
 export function conceptSimilarity(remembered: Signals, candidate: Signals): number | null {
-  const a = new Set([...conceptsOf(remembered.text), ...conceptsOf(remembered.accessibleName)]);
+  const a = new Set([...concepts(remembered.text), ...concepts(remembered.accessibleName)]);
   if (!a.size) return null;
-  const b = new Set([...conceptsOf(candidate.text), ...conceptsOf(candidate.accessibleName)]);
+  const b = new Set([...concepts(candidate.text), ...concepts(candidate.accessibleName)]);
   if (!b.size) return 0;
   // Share the main concept → strong; any extra concepts on either side water it down slightly.
   return jaccard(a, b) > 0 ? 0.5 + 0.5 * jaccard(a, b) : 0;
@@ -167,12 +224,29 @@ export function neighborSimilarity(remembered: Signals, candidate: Signals): num
   return parts.reduce((s, x) => s + x, 0) / parts.length;
 }
 
+interface TrailSets {
+  kinds: Set<string>;
+  full: Set<string>;
+}
+
+const trailCache = new WeakMap<readonly string[], TrailSets>();
+
+function trailSets(trail: readonly string[]): TrailSets {
+  let t = trailCache.get(trail);
+  if (!t) {
+    t = { kinds: new Set(trail.map((s) => s.split(":")[0] ?? s)), full: new Set(trail) };
+    trailCache.set(trail, t);
+  }
+  return t;
+}
+
 /** Landmark kinds (header, nav, menu...) matter most; names and headings refine it. */
 export function trailSimilarity(remembered: string[], candidate: string[]): number | null {
   if (!remembered.length) return null;
-  const kind = (s: string) => s.split(":")[0] ?? s;
-  const kinds = jaccard(new Set(remembered.map(kind)), new Set(candidate.map(kind)));
-  const full = jaccard(new Set(remembered), new Set(candidate));
+  const a = trailSets(remembered);
+  const b = trailSets(candidate);
+  const kinds = jaccard(a.kinds, b.kinds);
+  const full = jaccard(a.full, b.full);
   return 0.6 * kinds + 0.4 * full;
 }
 
@@ -203,7 +277,7 @@ export function compareSignals(
     // information, e.g. an icon button whose name comes from aria-label.
     [
       "accessibleName",
-      normalize(remembered.accessibleName) === normalize(remembered.text)
+      features(remembered.accessibleName).n === features(remembered.text).n
         ? null
         : textSimilarity(remembered.accessibleName, candidate.accessibleName),
     ],

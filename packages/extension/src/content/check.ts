@@ -1,5 +1,6 @@
 import {
   classifySite,
+  indexPage,
   pagePatternOf,
   registrableDomain,
   signalsOf,
@@ -58,16 +59,18 @@ export function pageReport(doc: Document, store: Store, visitId: string): SeenRe
   ];
   if (!fps.length || !doc.body) return null;
 
+  // One pass over the page for every judgement below (M7: large pages).
+  const page = { doc, index: indexPage(doc) };
   const judged: SiteObservation["features"] = [];
   for (const [pattern, group] of groups(fps)) {
-    const obs = classifySite(doc, group, visitId);
+    const obs = classifySite(page, group, visitId);
     if (pattern !== here && present(obs) * 2 < group.length) continue;
     judged.push(...obs.features);
   }
   if (!judged.length) return null;
   // The site's state from everything judged on this page, as one group.
   const state = classifySite(
-    doc,
+    page,
     fps.filter((fp) => judged.some((f) => f.fingerprintId === fp.id)),
     visitId,
   ).state;

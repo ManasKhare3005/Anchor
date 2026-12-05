@@ -30,3 +30,28 @@ export async function matcherBundle(): Promise<string> {
   cached = readFileSync(join(outDir, "matcher.js"), "utf8");
   return cached;
 }
+
+let contentCached: string | null = null;
+
+/** The content script's page work (Adapt, page check, look-alike check) as `window.AnchorContent`. */
+export async function contentBundle(): Promise<string> {
+  if (contentCached) return contentCached;
+  const outDir = mkdtempSync(join(tmpdir(), "anchor-content-"));
+  await build({
+    logLevel: "silent",
+    configFile: false,
+    build: {
+      outDir,
+      emptyOutDir: true,
+      minify: false,
+      lib: {
+        entry: resolve(here, "content-bundle-entry.ts"),
+        name: "AnchorContent",
+        formats: ["iife"],
+        fileName: () => "content.js",
+      },
+    },
+  });
+  contentCached = readFileSync(join(outDir, "content.js"), "utf8");
+  return contentCached;
+}
