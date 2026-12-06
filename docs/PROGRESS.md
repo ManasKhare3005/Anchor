@@ -131,6 +131,14 @@ decision records are in `docs/decisions.md`.
   - results: unit 176 + 138 + 81; e2e 70/70 in Chromium. Edge not run: stopped twice by the system for low memory (during the build, before any test), never by a failure
   - untested / gaps: Edge e2e for M6 and M7 (low memory); the manual checks; the Adapt relayout cost on very large pages (browser-side)
 
+- **Live websites** (2026-12-06, Manas asked). `npm run test:live` (opt-in: needs the network; not in `check` or `test:e2e`). Report: `docs/live-report.md`.
+  - one browser tours the 22 benchmark sites' public home pages: never signed in, nothing typed; each saves one header button, reloads, taps it (plain and with Adapt at its largest), then Show original
+  - every page that loaded was left untouched until a button was saved; Show original cleaned up everywhere; no false look-alike warning across all 22 (each checked against the buttons saved on earlier sites)
+  - found for sure, ring on the right button, with and without Adapt: Amazon, Home Depot, Rite Aid, SSA, USPS, IRS, Chase, Wells Fargo (Walgreens too on the first run; with Adapt it said "inside a menu")
+  - Costco: "Orders & Returns" reported as inside a menu after a reload (honest, not a wrong guess, but a visible copy may exist: worth a look)
+  - Medicare: a popup in a frame covered every button (Escape didn't close it): not tested
+  - 12 sites block automated browsers (403, 429, captcha, Access Denied); a person's own browser isn't affected. Which ones varies between runs
+
 ## In progress
 
 - Nothing. M7 is done; no milestone is planned after it.
